@@ -18,12 +18,14 @@ concurrency:
 
 jobs:
   build:
+    name: ${{ matrix.arch }}-${{ matrix.os }}
+    runs-on: ${{ matrix.runner }}
     outputs:
       asset_name: ${{ steps.unzip_asset.outputs.asset_name }}
       asset_url: ${{ steps.unzip_asset.outputs.asset_url }}
-
-    runs-on: ${{ matrix.runner }}
-
+    defaults:
+      run:
+        shell: nu {0}
     strategy:
       fail-fast: false
       matrix:
@@ -53,10 +55,6 @@ jobs:
             arch: aarch64
             runner: windows-11-arm
             vs_arch: ARM64
-
-    defaults:
-      run:
-        shell: nu {0}
 
     steps:
       - name: Setup Nushell
