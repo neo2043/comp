@@ -8,12 +8,6 @@ on:
           type: string
           required: true
           default: "sleuthkit-4.15.0"
-        skipIfReleaseExists:
-          description: "Skip release if it already exists"
-          type: boolean
-          required: true
-          default: false
-  push:
 
 permissions:
   contents: write
@@ -28,6 +22,9 @@ jobs:
     runs-on: ${{ matrix.runner }}
     outputs:
       commit: ${{ steps.checkout_tsk.outputs.commit }}
+    defaults:
+      run:
+        shell: nu {0}
     strategy:
       fail-fast: false
       matrix:
@@ -59,11 +56,15 @@ jobs:
             vs_arch: ARM64
 
     steps:
-      - name: Checkout Code
-        uses: actions/checkout@v6
+      - uses: hustcer/setup-nu@main
+        with:
+          version: '0.117.0'
 
       - name: Checkout Code
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
+
+      - name: Checkout Code
+        uses: actions/checkout@v7
         id: checkout_tsk
         with:
           path: "${{ github.workspace }}/tsk"
@@ -76,7 +77,6 @@ jobs:
         run: |
           git apply ../tsk_helper/patches/fix_msbuild.patch
 
-      # --- Dependency Installation ---
       - name: Install Linux Dependencies
         if: matrix.os == 'linux'
         run: |
@@ -90,6 +90,7 @@ jobs:
 
       - name: Install Chocolatey
         if: matrix.os == 'windows'
+        shell: pwsh
         run: |
           Set-ExecutionPolicy Bypass -Scope Process -Force;
           [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.ServicePointManager]::SecurityProtocol -bor 3072;
@@ -97,31 +98,29 @@ jobs:
           choco install nuget.commandline
           choco install ant --ignore-dependencies
 
-      - name: Set up JDK 17
-        if: matrix.os == 'windows'
-        uses: actions/setup-java@v4
-        with:
-          distribution: 'zulu' # choose 'temurin', 'zulu' or 'adopt'
-          java-version: '17'
-
-      - name: Set JDK_HOME and INCLUDE
-        if: matrix.os == 'windows'
-        shell: bash
-        run: |
-          echo "JDK_HOME=$JAVA_HOME" >> $GITHUB_ENV
-          echo "INCLUDE=$INCLUDE;$JAVA_HOME/include;$JAVA_HOME/include/win32" >> $GITHUB_ENV
-
       # --- Build POSIX (Linux/macOS) ---
       - name: Build POSIX
         if: matrix.os != 'windows'
         working-directory: "${{ github.workspace }}/tsk"
         run: |
-          mkdir install_dir
+          let root = (pwd)
+          let jobs = (sys cpu | length)
+
+          # Release
           ./bootstrap
-          ./configure --disable-java --prefix=$(pwd)/install_dir
-          make -j$(nproc 2>/dev/null || sysctl -n hw.ncpu)
+          ./configure --disable-java $"--prefix=($root)/install_dir/Release"
+          make -j $jobs
           make install
-          tree
+
+          make distclean
+          
+          # Release_NoLibs
+          ./bootstrap
+          ( ./configure --without-afflib --without-zlib --without-libbfio --without-libewf 
+              --without-libvhdi --without-libvmdk --without-libvslvm --disable-java 
+              $"--prefix=($root)/install_dir/Release_NoLibs" )
+          make -j $jobs
+          make install
 
       # --- Build Windows ---
       - name: Build Windows
@@ -142,6 +141,15 @@ jobs:
           cp -ErrorAction Ignore -r win32/x64 install_dir/
           python ../tsk_helper/include_files_exposer.py --source . --dest ./install_dir
 
+      - name: tree
+        working-directory: "${{ github.workspace }}"
+        run: |
+          match $nu.os-info.name {
+              "windows" => { tree /F }
+              "linux" | "macos" => { tree }
+              _ => { error make { msg: "Unsupported OS" } }
+          }
+
       # --- Handle Manual Workflow Dispatch (Artifacts only) ---
       - name: Upload Artifacts
         uses: actions/upload-artifact@v7
@@ -150,18 +158,18 @@ jobs:
           path: "${{ github.workspace }}/tsk/install_dir"
           overwrite: true
           archive: true
+          if-no-files-found: error
 
   release:
-    if: always() && !cancelled()
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 10
     permissions:
       contents: write
       packages: write
       actions: write
       id-token: write
       attestations: write
+      artifact-metadata: write
     
     steps:
       - uses: actions/download-artifact@v8
@@ -191,12 +199,15 @@ jobs:
           name: tsk@${{ inputs.ref }}
           makeLatest: true
           prerelease: false
-          allowUpdates: false
-          replacesArtifacts: false
+          allowUpdates: true
+          replacesArtifacts: true
+          removeArtifacts: true
+          artifactErrorsFailBuild: true
           draft: true
-          immutableCreate: true
-          updateOnlyUnreleased: true
-          skipIfReleaseExists: ${{ inputs.skipIfReleaseExists }}
-          artifacts: "release/*"
-          bodyFile: "notes.md"
-          token: ${{ github.token }} 
+          omitDraftDuringUpdate: true
+          immutableCreate: false
+          updateOnlyUnreleased: false
+          skipIfReleaseExists: false
+          artifacts: 'release/*'
+          bodyFile: notes.md
+          token: ${{ github.token }}
