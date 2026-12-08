@@ -136,6 +136,23 @@ jobs:
           make -j $jobs
           make install
 
+          # Share one public header tree across both POSIX variants.
+          rm -r "install_dir/Release_NoLibs/include"
+          mv "install_dir/Release/include" "install_dir"
+
+          # Keep pkg-config paths valid after extracting the artifact.
+          for variant in [Release Release_NoLibs] {
+            let pc = $"install_dir/($variant)/lib/pkgconfig/tsk.pc"
+            let metadata = (
+              open --raw $pc
+              | str replace --regex --no-expand '(?m)^prefix=.*$' 'prefix=${pcfiledir}/../..'
+              | str replace --regex --no-expand '(?m)^exec_prefix=.*$' 'exec_prefix=${prefix}'
+              | str replace --regex --no-expand '(?m)^includedir=.*$' 'includedir=${prefix}/../include'
+              | str replace --regex --no-expand '(?m)^libdir=.*$' 'libdir=${pcfiledir}/..'
+            )
+            $metadata | save --force $pc
+          }
+
       # --- Build Windows ---
       - name: Build Windows
         if: matrix.os == 'windows'
@@ -162,9 +179,9 @@ jobs:
         working-directory: "${{ github.workspace }}"
         run: |
           match $nu.os-info.name {
-              "windows" => { tree /F }
-              "linux" | "macos" => { tree }
-              _ => { error make { msg: "Unsupported OS" } }
+            "windows" => { tree /F }
+            "linux" | "macos" => { tree }
+            _ => { error make { msg: "Unsupported OS" } }
           }
 
       # --- Handle Manual Workflow Dispatch (Artifacts only) ---
