@@ -154,8 +154,8 @@ jobs:
         if: matrix.os != 'windows'
         working-directory: "${{ github.workspace }}/tsk"
         env:
-          CC: zig ${{ inputs.zig_version }} cc
-          CXX: zig ${{ inputs.zig_version }} c++
+          CC: zig ${{ inputs.zig_version }} cc -mcpu=baseline
+          CXX: zig ${{ inputs.zig_version }} c++ -mcpu=baseline
           LC_ALL: C
           ZIG_VERBOSE_CC: 1
           ZIG_VERBOSE_LINK: 1
