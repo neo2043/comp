@@ -35,26 +35,26 @@ jobs:
       matrix:
         include:
           # --- Linux ---
-          # - os: linux
-          #   arch: x86_64
-          #   runner: ubuntu-26.04
-          # - os: linux
-          #   arch: aarch64
-          #   runner: ubuntu-26.04-arm # Native GitHub ARM runner
+          - os: linux
+            arch: x86_64
+            runner: ubuntu-26.04
+          - os: linux
+            arch: aarch64
+            runner: ubuntu-26.04-arm # Native GitHub ARM runner
 
           # --- macOS ---
-          - os: macos
-            arch: x86_64
-            runner: macos-26-intel
           # - os: macos
-          #   arch: aarch64
-          #   runner: macos-26 # Apple Silicon
+          #   arch: x86_64
+          #   runner: macos-26-intel
+          - os: macos
+            arch: aarch64
+            runner: macos-26 # Apple Silicon
 
           # --- Windows ---
-          # - os: windows
-          #   arch: x86_64
-          #   runner: windows-2025
-          #   vs_arch: x64
+          - os: windows
+            arch: x86_64
+            runner: windows-2025
+            vs_arch: x64
           # - os: windows
           #   arch: aarch64
           #   runner: windows-11-arm
@@ -91,21 +91,7 @@ jobs:
       - name: Install macOS Dependencies
         if: matrix.os == 'macos'
         run: |
-          brew install automake autoconf libtool libewf libmagic sqlite tree pkgconf
-
-      - name: Prepare Homebrew Python for AFFLIB on Intel macOS
-        if: matrix.os == 'macos' && matrix.arch == 'x86_64'
-        shell: bash
-        run: |
-          # The hosted Intel image already has conflicting Python links in /usr/local.
-          brew install --skip-link python@3.15
-          brew link --overwrite --dry-run python@3.15
-          brew link --overwrite python@3.15
-          "$(brew --prefix python@3.15)/bin/python3.15" -m pip --version
-
-      - name: Install AFFLIB on macOS
-        if: matrix.os == 'macos'
-        run: brew install afflib
+          brew install automake autoconf libtool libewf libmagic sqlite tree afflib pkgconf
 
       - name: install anyzig
         run: |
@@ -181,12 +167,6 @@ jobs:
           # Release
           ./bootstrap
           ./configure --disable-java $"--prefix=($root)/install_dir/Release"
-          if $nu.os-info.name == 'macos' and $nu.os-info.arch == 'x86_64' {
-            let afflib_enabled = (open --raw config.log | lines | any {|line| $line =~ '^ *afflib support: +yes *$' })
-            if not $afflib_enabled {
-              error make { msg: "Intel macOS Release must enable AFFLIB; see config.log." }
-            }
-          }
           make -j $jobs V=1
           make install V=1
 
