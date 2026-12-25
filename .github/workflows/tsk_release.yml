@@ -43,9 +43,9 @@ jobs:
             runner: ubuntu-26.04-arm # Native GitHub ARM runner
 
           # --- macOS ---
-          - os: macos
-            arch: x86_64
-            runner: macos-26-intel
+          # - os: macos
+          #   arch: x86_64
+          #   runner: macos-26-intel
           - os: macos
             arch: aarch64
             runner: macos-26 # Apple Silicon
@@ -55,10 +55,10 @@ jobs:
             arch: x86_64
             runner: windows-2025
             vs_arch: x64
-          - os: windows
-            arch: aarch64
-            runner: windows-11-arm
-            vs_arch: ARM64
+          # - os: windows
+          #   arch: aarch64
+          #   runner: windows-11-arm
+          #   vs_arch: ARM64
 
     steps:
       - uses: hustcer/setup-nu@main
@@ -159,6 +159,7 @@ jobs:
           LC_ALL: C
           ZIG_VERBOSE_CC: 1
           ZIG_VERBOSE_LINK: 1
+          MACOSX_DEPLOYMENT_TARGET: '15.0'
         run: |
           let root = (pwd)
           let jobs = (sys cpu | length)
