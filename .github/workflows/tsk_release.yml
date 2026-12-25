@@ -8,6 +8,11 @@ on:
           type: string
           required: true
           default: "sleuthkit-4.15.0"
+        zig_version:
+          description: "Stable Zig version (major.minor.patch)"
+          type: string
+          required: true
+          default: "0.17.1"
 
 permissions:
   contents: write
@@ -81,12 +86,44 @@ jobs:
         if: matrix.os == 'linux'
         run: |
           sudo apt update
-          sudo apt install -y tree ant autoconf automake g++ libssl-dev afflib-tools libewf-dev libqcow-dev libvhdi-dev libvmdk-dev libmagic-dev libtool make pkg-config zlib1g-dev wget
+          sudo apt install -y tree ant autoconf automake g++ libssl-dev afflib-tools libewf-dev libqcow-dev libvhdi-dev libvmdk-dev libmagic-dev libtool make pkg-config zlib1g-dev wget libafflib-dev libvslvm-dev libbfio-dev
 
       - name: Install macOS Dependencies
         if: matrix.os == 'macos'
         run: |
-          brew install automake autoconf libtool libewf libmagic sqlite tree
+          brew install automake autoconf libtool libewf libmagic sqlite tree afflib pkgconf
+
+      - name: install anyzig
+        run: |
+          let anyzig_url = match [$nu.os-info.name, $nu.os-info.arch] {
+            ["windows", "x86_64"] => "https://github.com/marler8997/anyzig/releases/latest/download/anyzig-x86_64-windows.zip"
+            ["windows", "aarch64"] => "https://github.com/marler8997/anyzig/releases/latest/download/anyzig-aarch64-windows.zip"
+            ["linux", "x86_64"] => "https://github.com/marler8997/anyzig/releases/latest/download/anyzig-x86_64-linux.tar.gz"
+            ["linux", "aarch64"] => "https://github.com/marler8997/anyzig/releases/latest/download/anyzig-aarch64-linux.tar.gz"
+            ["macos", "x86_64"] => "https://github.com/marler8997/anyzig/releases/latest/download/anyzig-x86_64-macos.tar.gz"
+            ["macos", "aarch64"] => "https://github.com/marler8997/anyzig/releases/latest/download/anyzig-aarch64-macos.tar.gz"
+            _ => {
+              error make {
+                msg: $"Unsupported OS/architecture: ($nu.os-info.arch)/($nu.os-info.name):($nu.os-info.kernel_version)"
+              }
+            }
+          }
+
+          let filename = ($anyzig_url | url parse | get path | path basename)
+          http get $anyzig_url | save -f $filename
+
+          mkdir zig
+          if ($filename | str ends-with ".zip") {
+            ^tar -xf $filename -C zig
+          } else if ($filename | str ends-with ".tar.gz") {
+            ^tar -xzf $filename -C zig
+          }
+
+          ($env.PWD | path join "zig") | save --append $env.GITHUB_PATH
+
+      - name: test zig
+        run: |
+          zig ${{ inputs.zig_version }} version
 
       - name: Install Chocolatey
         if: matrix.os == 'windows'
@@ -116,6 +153,12 @@ jobs:
       - name: Build POSIX
         if: matrix.os != 'windows'
         working-directory: "${{ github.workspace }}/tsk"
+        env:
+          CC: zig ${{ inputs.zig_version }} cc
+          CXX: zig ${{ inputs.zig_version }} c++
+          LC_ALL: C
+          ZIG_VERBOSE_CC: 1
+          ZIG_VERBOSE_LINK: 1
         run: |
           let root = (pwd)
           let jobs = (sys cpu | length)
@@ -123,8 +166,8 @@ jobs:
           # Release
           ./bootstrap
           ./configure --disable-java $"--prefix=($root)/install_dir/Release"
-          make -j $jobs
-          make install
+          make -j $jobs V=1
+          make install V=1
 
           make distclean
           
@@ -133,8 +176,8 @@ jobs:
           ( ./configure --without-afflib --without-zlib --without-libbfio --without-libewf 
               --without-libvhdi --without-libvmdk --without-libvslvm --disable-java 
               $"--prefix=($root)/install_dir/Release_NoLibs" )
-          make -j $jobs
-          make install
+          make -j $jobs V=1
+          make install V=1
 
           # Share one public header tree across both POSIX variants.
           rm -r "install_dir/Release_NoLibs/include"
@@ -216,7 +259,7 @@ jobs:
       - name: Prep Release Notes
         working-directory: release
         run: |
-          echo 'source: sleuthkit/sleuthkit@${{ needs.build.outputs.commit }}' | tee ../notes.md
+          echo 'source: sleuthkit/sleuthkit@${{ needs.build.outputs.commit }}, POSIX variants compiled using Zig ${{ inputs.zig_version }}' | tee ../notes.md
           echo '[workflow run](https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }})' | tee -a ../notes.md
           echo -e '\n```sh\necho $hash $filename | sha1sum -c\n' | tee -a ../notes.md
           sha1sum $(ls) | tee -a ../notes.md
@@ -230,18 +273,18 @@ jobs:
       - name: Release
         uses: ncipollo/release-action@v1
         with:
-          tag: tsk/${{ needs.build.outputs.commit }}
+          tag: tsk-${{ needs.build.outputs.commit }}-zig-${{ inputs.zig_version }}
           name: tsk@${{ inputs.ref }}
-          makeLatest: true
+          makeLatest: false
           prerelease: false
           allowUpdates: true
           replacesArtifacts: true
-          removeArtifacts: true
+          removeArtifacts: false
           artifactErrorsFailBuild: true
           draft: true
           omitDraftDuringUpdate: true
           immutableCreate: false
-          updateOnlyUnreleased: false
+          updateOnlyUnreleased: true
           skipIfReleaseExists: false
           artifacts: 'release/*'
           bodyFile: notes.md
